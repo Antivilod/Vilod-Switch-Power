@@ -5,11 +5,25 @@ if (-not $IsWindows) { throw 'This test requires a disposable Windows x64 runner
 $root = Join-Path $env:ProgramFiles 'Vilod\VSP'
 $setup = (Resolve-Path artifacts/release/VSP-0.8.3-Setup-x64.exe).Path
 $reportPath = Join-Path (Get-Location) 'artifacts/release/WINDOWS-VERIFICATION.json'
-$checks = [ordered]@{version='0.8.3';platform='Windows hosted runner';occupied_path_blocked=$false;existing_service_blocked=$false;install=$false;service=$false;power_restore=$false;service_crash_restore=$false;ui_initialization=$false;uninstall=$false;gpu_hardware_tested=$false}
+$checks = [ordered]@{version='0.8.3';platform='Windows hosted runner';alternate_path_blocked=$false;occupied_path_blocked=$false;existing_service_blocked=$false;install=$false;service=$false;power_restore=$false;service_crash_restore=$false;ui_initialization=$false;uninstall=$false;gpu_hardware_tested=$false}
 $installed = $false
 $ui = $null
 try {
     if ((Get-Service QuietPC -ErrorAction SilentlyContinue) -or (Test-Path -LiteralPath $root)) { throw 'Runner is not clean; refusing to change an existing installation.' }
+    $id = [Guid]::NewGuid().ToString()
+    $alternateRoot = Join-Path ([IO.Path]::GetTempPath()) ('vsp alternate ' + $id)
+    $alternateLog = Join-Path ([IO.Path]::GetTempPath()) ('vsp-alternate-' + $id + '.log')
+    try {
+        $blocked = Start-Process -FilePath $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-',('/DIR="' + $alternateRoot + '"'),('/LOG="' + $alternateLog + '"') -Wait -PassThru
+        if ($blocked.ExitCode -eq 0 -or (Test-Path -LiteralPath $alternateRoot) -or
+            (Test-Path -LiteralPath $root) -or (Get-Service QuietPC -ErrorAction SilentlyContinue) -or
+            -not (Select-String -LiteralPath $alternateLog -SimpleMatch 'VSP rejected a nonstandard installation directory.' -Quiet)) {
+            throw 'Installer did not reject a nonstandard installation directory before writing files.'
+        }
+        $checks.alternate_path_blocked = $true
+    } finally {
+        Remove-Item -LiteralPath $alternateLog -ErrorAction SilentlyContinue
+    }
     $preflightLog = Join-Path ([IO.Path]::GetTempPath()) ('vsp-preflight-' + [Guid]::NewGuid() + '.log')
     New-Item -Path $root -ItemType Directory -Force | Out-Null
     try {
