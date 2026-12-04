@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Reject an alternate setup directory before copying files. The setup helper uses the standard Program Files/Vilod/VSP path.
+- Localize installation and removal failure messages in English and Russian.
+- Check alternate-directory rejection in the Windows installer smoke test.
+
 ## 0.8.3 - installer diagnostics
 
 - Distinguish an existing QuietPC service from an occupied install path, with English and Russian recovery instructions.
