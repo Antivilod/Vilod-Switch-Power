@@ -2,12 +2,14 @@
   #error RepoRoot must be supplied by the build script
 #endif
 #define AppVersion "0.8.3"
+#define AppDirectory "{commonpf64}\Vilod\VSP"
 [Setup]
 AppId={{B70F777F-8ACD-413D-945E-212A6390C227}
 AppName=Vilod Switch Power
 AppVersion={#AppVersion}
 AppPublisher=Vilod
-DefaultDirName={commonpf64}\Vilod\VSP
+DefaultDirName={#AppDirectory}
+UsePreviousAppDir=no
 DisableDirPage=yes
 DefaultGroupName=Vilod Switch Power
 DisableProgramGroupPage=yes
@@ -36,6 +38,12 @@ english.OccupiedPath=The VSP installation path is already occupied (%1). Check f
 russian.OccupiedPath=Путь установки VSP уже занят (%1). Проверьте, осталась ли предыдущая установка, и используйте её штатное удаление перед повторным запуском.
 english.PreflightError=The installer could not check for an existing VSP installation. Close the installer, then rerun with /LOG to collect diagnostics.
 russian.PreflightError=Установщик не смог проверить наличие предыдущей установки VSP. Закройте установщик и повторите запуск с параметром /LOG для диагностики.
+english.UnsupportedPath=VSP requires the standard folder (%1). Restart Setup without the custom /DIR parameter.
+russian.UnsupportedPath=VSP устанавливается в стандартную папку (%1). Запустите установщик заново без параметра /DIR.
+english.ServiceInstallError=The power service could not be configured. Setup is incomplete. Use the uninstaller and keep the recovery data.
+russian.ServiceInstallError=Не удалось настроить службу питания. Установка не завершена. Используйте деинсталлятор и сохраните данные восстановления.
+english.RestoreError=Power restoration was not confirmed. Removal stopped, and application files and recovery data were kept. Close VSP and resolve the recovery conflict before retrying.
+russian.RestoreError=Восстановление питания не подтверждено. Удаление остановлено, файлы и данные восстановления сохранены. Закройте VSP и устраните конфликт восстановления перед повторной попыткой.
 [Files]
 Source: "{#RepoRoot}\artifacts\source-build\setup\VSP.Setup.exe"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "{#RepoRoot}\artifacts\source-build\app\*"; DestDir: "{app}\app"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -56,6 +64,12 @@ function PrepareToInstall(var NeedsRestart: Boolean): String;
 var Code: Integer;
 begin
   Result := '';
+  if not SameText(ExpandConstant('{app}'), ExpandConstant('{#AppDirectory}')) then
+  begin
+    Log('VSP rejected a nonstandard installation directory.');
+    Result := FmtMessage(CustomMessage('UnsupportedPath'), [ExpandConstant('{#AppDirectory}')]);
+    Exit;
+  end;
   ExtractTemporaryFile('VSP.Setup.exe');
   if not Exec(ExpandConstant('{tmp}\VSP.Setup.exe'), '--preflight', '', SW_HIDE, ewWaitUntilTerminated, Code) then
   begin
@@ -77,12 +91,12 @@ var Code: Integer;
 begin
   if Step = ssPostInstall then
     if (not Exec(ExpandConstant('{app}\setup\VSP.Setup.exe'), '--install', '', SW_HIDE, ewWaitUntilTerminated, Code)) or (Code <> 0) then
-      RaiseException('The power service could not be configured. Installation is incomplete; do not enable power control. Use the uninstaller and keep recovery data.');
+      RaiseException(CustomMessage('ServiceInstallError'));
 end;
 function InitializeUninstall(): Boolean;
 var Code: Integer;
 begin
   Result := Exec(ExpandConstant('{app}\setup\VSP.Setup.exe'), '--remove', '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0);
   if not Result then
-    MsgBox('Power restoration was not confirmed. Uninstall was stopped; application files and recovery data were preserved. Close VSP and resolve the recovery conflict before retrying.', mbError, MB_OK);
+    MsgBox(CustomMessage('RestoreError'), mbError, MB_OK);
 end;
