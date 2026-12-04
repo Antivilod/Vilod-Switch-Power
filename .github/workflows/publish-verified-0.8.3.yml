@@ -1,0 +1,58 @@
+name: Publish verified VSP 0.8.3
+on:
+  push:
+    branches: [release/v0.8.3-publish]
+    paths: [.github/workflows/publish-verified-0.8.3.yml]
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: publish-verified-vsp-0.8.3
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: Antivilod/Vilod-Switch-Power
+      RUN_ID: '47327349706'
+      ARTIFACT_ID: '15837572600'
+      SOURCE_SHA: abcd07a6a5196d8ddee6a4b8598c0363f408919e
+      ARTIFACT_NAME: VSP-0.8.3-windows-x64-candidate
+      ARTIFACT_DIGEST: sha256:f76cd74b92e62dd923bd887c7f5103176b5a63712c5916d87a52d3611515c413
+    steps:
+      - name: Verify the successful run and download its artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/actions/runs/$RUN_ID" | jq -e --arg sha "$SOURCE_SHA" '.conclusion == "success" and .head_sha == $sha and .path == ".github/workflows/windows-installer.yml"'
+          gh api "repos/$GH_REPO/actions/runs/$RUN_ID/artifacts" | jq -e --argjson id "$ARTIFACT_ID" --arg name "$ARTIFACT_NAME" --arg digest "$ARTIFACT_DIGEST" '.artifacts | any(.id == $id and .name == $name and .digest == $digest and .expired == false)'
+          gh run download "$RUN_ID" --name "$ARTIFACT_NAME" --dir assets
+      - name: Verify the installer and publish the release
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd assets
+          exe=VSP-0.8.3-Setup-x64.exe
+          for file in "$exe" SHA256SUMS.txt WINDOWS-VERIFICATION.json CPU-POLICY-VERIFICATION.json; do
+            test -s "$file"
+          done
+          expected=$(awk -v file="$exe" '{ name=$2; sub(/^\*/, "", name); sub(/\r$/, "", name); if (name == file) print tolower($1) }' SHA256SUMS.txt)
+          [[ "$expected" =~ ^[0-9a-f]{64}$ ]]
+          printf '%s  %s\n' "$expected" "$exe" | sha256sum --check --strict
+          jq -e '.version == "0.8.3" and .alternate_path_blocked and .install and .service and .power_restore and .service_crash_restore and .ui_initialization and .uninstall' WINDOWS-VERIFICATION.json
+          if gh api "repos/$GH_REPO/git/ref/tags/v0.8.3" > tag.json 2>/dev/null; then
+            jq -e --arg sha "$SOURCE_SHA" '.object.type == "commit" and .object.sha == $sha' tag.json
+          fi
+          cat > release-notes.md <<'NOTES'
+          ## VSP 0.8.3 для Windows x64
+
+          Установщик отклоняет нестандартный путь до копирования файлов. Сообщения о проблемах установки и удаления доступны на русском и английском.
+
+          Windows CI проверила установку в стандартную папку, отказ при выборе другого пути, запуск службы QuietPC и инициализацию окна, восстановление питания после сбоя службы и штатное удаление. Отдельно проверена политика питания CPU. NVIDIA и физический гибридный CPU в этом прогоне не тестировались.
+
+          SHA-256 установщика и оба отчёта приложены к выпуску. [Успешный прогон Windows CI](https://github.com/Antivilod/Vilod-Switch-Power/actions/runs/47327349706).
+          NOTES
+          gh release create v0.8.3 "$exe" SHA256SUMS.txt WINDOWS-VERIFICATION.json CPU-POLICY-VERIFICATION.json --target "$SOURCE_SHA" --title 'VSP 0.8.3 — Windows x64' --notes-file release-notes.md
+          gh release view v0.8.3 --json url,tagName,isDraft,isPrerelease,assets
