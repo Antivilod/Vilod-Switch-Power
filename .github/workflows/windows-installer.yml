@@ -1,4 +1,4 @@
-name: Windows installer 0.8.1
+name: Windows installer verification
 on:
   push:
     branches: [release/v0.8.1, release/v0.8.1-complete]
@@ -30,13 +30,25 @@ jobs:
         run: ./scripts/build-installer.ps1
       - name: Install, verify service and power restoration, initialize UI, uninstall
         run: ./scripts/test-installer.ps1
+      - name: Verify CPU power policy
+        run: dotnet run --project tests/QuietPC.Windows.Tests -c Release -- artifacts/release/CPU-POLICY-VERIFICATION.json
+      - name: Identify the verified installer
+        id: candidate
+        run: |
+          $report = Get-Content -Raw -LiteralPath 'artifacts/release/WINDOWS-VERIFICATION.json' | ConvertFrom-Json
+          $version = $report.version
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Unexpected installer version.' }
+          $installer = "artifacts/release/VSP-$version-Setup-x64.exe"
+          if (-not (Test-Path -LiteralPath $installer -PathType Leaf)) { throw 'Verified installer missing.' }
+          "version=$version" >> $env:GITHUB_OUTPUT
       - name: Upload verified candidate
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: VSP-0.8.1-windows-x64-candidate
+          name: VSP-${{ steps.candidate.outputs.version }}-windows-x64-candidate
           path: |
-            artifacts/release/VSP-0.8.1-Setup-x64.exe
+            artifacts/release/VSP-${{ steps.candidate.outputs.version }}-Setup-x64.exe
             artifacts/release/SHA256SUMS.txt
             artifacts/release/WINDOWS-VERIFICATION.json
+            artifacts/release/CPU-POLICY-VERIFICATION.json
           if-no-files-found: error
           retention-days: 14
